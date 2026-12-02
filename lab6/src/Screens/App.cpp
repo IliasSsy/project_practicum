@@ -219,7 +219,14 @@ void App::Update(float dt, sf::Text* voicePromptText, sf::Sound* dataPadSound, B
         case ScreenState::Game:
             player.Update(dt);
             player.ResolveCollisions(level.map, dt);
-            level.Update(dt, player.sprite.getPosition());
+            level.Update(
+                dt,
+                player.sprite.getPosition(),
+                player.isControllingSpirit
+                    ? &player.spiritKiller.sprite
+                    : nullptr,
+                player.spiritKiller.killSound
+            );  
             if (player.hp <= 0) {
                 currentState = ScreenState::GameOver;
                 break;
@@ -262,6 +269,10 @@ void App::Draw(sf::Sprite* bgOrEndSprite, sf::Text* textObj, sf::RectangleShape*
         case ScreenState::Game:
         case ScreenState::Pause:
             level.Draw(window);
+            if (player.isControllingSpirit) {
+                player.DrawSpiritOverlay(window);
+                level.DrawSpiritVision(window);
+            }
             player.Draw(window);
             if (currentState == ScreenState::Game) {
                 DrawWorldClocks();
@@ -288,39 +299,81 @@ void App::Draw(sf::Sprite* bgOrEndSprite, sf::Text* textObj, sf::RectangleShape*
         if (btn1) btn1->Draw(window);
         if (btn2) btn2->Draw(window);
     }
+
     window.display();
 }
 
 void App::UpdateCamera() {
-    sf::Vector2f targetCenter = player.sprite.getPosition();
+    sf::Vector2f targetCenter;
+    if (player.isControllingSpirit) {
+        targetCenter = player.spiritKiller.sprite.getPosition();
+    }
+    else {
+        targetCenter = player.sprite.getPosition();
+    }
     sf::Vector2f currentCenter = view.getCenter();
-    sf::Vector2f newCenter = currentCenter + (targetCenter - currentCenter) * CAMERA_SMOOTH * TIME_STEP;
+    sf::Vector2f newCenter = currentCenter +
+        (targetCenter - currentCenter) * CAMERA_SMOOTH * TIME_STEP;
     view.setCenter(newCenter);
 }
 
 void App::DrawPlayerLight() {
-    sf::Vector2f center = player.sprite.getPosition();
+    sf::Vector2f center;
+
+    if (player.isControllingSpirit) {
+        center = player.spiritKiller.sprite.getPosition();
+    }
+    else {
+        center = player.sprite.getPosition();
+    }
+
     const int segments = 64;
     const float pi = 3.14159265f;
     const float maxExtent = 5000.0f;
+
     sf::VertexArray lightGradient(sf::TriangleStrip, (segments + 1) * 2);
+
     for (int i = 0; i <= segments; ++i) {
         float angle = (static_cast<float>(i) / segments) * 2.0f * pi;
+
         float cosA = std::cos(angle);
         float sinA = std::sin(angle);
-        lightGradient[i * 2].position = {center.x + cosA * LIGHT_INNER_RADIUS, center.y + sinA * LIGHT_INNER_RADIUS};
+
+        lightGradient[i * 2].position = {
+            center.x + cosA * LIGHT_INNER_RADIUS,
+            center.y + sinA * LIGHT_INNER_RADIUS
+        };
+
         lightGradient[i * 2].color = sf::Color(0, 0, 0, 0);
-        lightGradient[i * 2 + 1].position = {center.x + cosA * LIGHT_OUTER_RADIUS, center.y + sinA * LIGHT_OUTER_RADIUS};
+
+        lightGradient[i * 2 + 1].position = {
+            center.x + cosA * LIGHT_OUTER_RADIUS,
+            center.y + sinA * LIGHT_OUTER_RADIUS
+        };
+
         lightGradient[i * 2 + 1].color = sf::Color(0, 0, 0, LIGHT_DARKNESS);
     }
+
     sf::VertexArray outerDarkness(sf::TriangleStrip, (segments + 1) * 2);
+
     for (int i = 0; i <= segments; ++i) {
         float angle = (static_cast<float>(i) / segments) * 2.0f * pi;
+
         float cosA = std::cos(angle);
         float sinA = std::sin(angle);
-        outerDarkness[i * 2].position = {center.x + cosA * LIGHT_OUTER_RADIUS, center.y + sinA * LIGHT_OUTER_RADIUS};
+
+        outerDarkness[i * 2].position = {
+            center.x + cosA * LIGHT_OUTER_RADIUS,
+            center.y + sinA * LIGHT_OUTER_RADIUS
+        };
+
         outerDarkness[i * 2].color = sf::Color(0, 0, 0, LIGHT_DARKNESS);
-        outerDarkness[i * 2 + 1].position = {center.x + cosA * maxExtent, center.y + sinA * maxExtent};
+
+        outerDarkness[i * 2 + 1].position = {
+            center.x + cosA * maxExtent,
+            center.y + sinA * maxExtent
+        };
+
         outerDarkness[i * 2 + 1].color = sf::Color(0, 0, 0, LIGHT_DARKNESS);
     }
 

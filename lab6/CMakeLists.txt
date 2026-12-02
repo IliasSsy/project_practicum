@@ -20,6 +20,9 @@ add_executable(game
         src/Enemies/enemy.h
         src/Enemies/Soldier/Soldier.cpp
         src/Enemies/Enemy.cpp
+        src/Enemies/Bullet/Bullet.cpp
+        src/Enemies/Bullet/Bullet.h
+        src/Abilities/SpiritKiller/SpiritKiller.cpp
 )
 
 target_include_directories(game PRIVATE
