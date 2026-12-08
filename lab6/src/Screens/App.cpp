@@ -6,8 +6,14 @@
 #include <SFML/Graphics/Color.hpp>
 #include <cmath>
 #include <cstdio>
+#include <algorithm>
 
 const std::string FONT_PATH = "/System/Library/Fonts/Helvetica.ttc";
+const bool USE_GENERATED_LEVELS = false;
+const std::string LEVEL_PATHS[] = {
+    "../assets/levels/lab_a",
+    "../assets/levels/warehouse_b"
+};
 const unsigned int FRAMERATE = 60;
 const float ZOOM_LEVEL = 0.55f;
 const float CAMERA_SMOOTH = 8.0f;
@@ -41,7 +47,6 @@ const float PAUSE_MENU_OFFSET_Y = 70.0f;
 const sf::Color PAUSE_OVERLAY_COLOR(0, 0, 0, 160);
 
 App::App() {
-    level.Init();
     if (!menuFont.loadFromFile(FONT_PATH)) {
         std::cout << "Failed to load system font" << std::endl;
     }
@@ -52,6 +57,45 @@ App::App() {
     );
     view.zoom(ZOOM_LEVEL);
     view.setCenter(player.sprite.getPosition());
+}
+
+bool App::LoadLevel(int index) {
+    if (index < 0 || index >= 2 || (!USE_GENERATED_LEVELS && index != 0)) {
+        return false;
+    }
+
+    const std::string path = USE_GENERATED_LEVELS ? LEVEL_PATHS[index] : "";
+
+    if (!level.Init(path)) {
+        std::cerr << "ERROR: Failed to load level\n";
+        currentState = ScreenState::Exit;
+        return false;
+    }
+
+    if (USE_GENERATED_LEVELS && !level.map.hasPlayerSpawn) {
+        std::cerr << "ERROR: Missing player spawn A\n";
+        currentState = ScreenState::Exit;
+        return false;
+    }
+
+    currentLevelIndex = index;
+
+    sf::Vector2f spawn = legacySpawn;
+    if (level.map.hasPlayerSpawn) {
+        spawn = level.GetPlayerSpawn();
+        spawn.y -= 45.0f;
+    }
+
+    player.SetSpawnPosition(spawn);
+    player.Reset();
+    hud.Update(player.hp);
+    showVoicePrompt = false;
+    isEnterPressedForVoice = false;
+    levelClock.restart();
+    view.setCenter(player.sprite.getPosition());
+    UpdateCamera();
+    currentState = ScreenState::Game;
+    return true;
 }
 
 void App::Run() {
@@ -80,8 +124,6 @@ void App::Run() {
 }
 
 void App::RunGame() {
-    levelClock.restart();
-    view.setCenter(player.sprite.getPosition());
     sf::Music gameMusic;
     LoadMusicSafe(gameMusic, "../assets/music/game.mp3", 15.0f);
     sf::Sound dataPadSound = LoadSoundSafe("../assets/music/data-pad.mp3", 50.0f);
@@ -92,7 +134,9 @@ void App::RunGame() {
     voicePromptText.setString("Press Enter to Read");
     while (window.isOpen() && currentState == ScreenState::Game) {
         ProcessInput();
+        if (currentState != ScreenState::Game) break;
         Update(TIME_STEP, &voicePromptText, &dataPadSound);
+        if (currentState != ScreenState::Game) break;
         Draw(nullptr, &voicePromptText);
     }
 }
@@ -112,6 +156,7 @@ void App::RunMenu() {
     Button exitBtn(buttonsSheet, MENU_EXIT_IDLE, MENU_EXIT_HOVER, MENU_BTN_SIZE, {centerX, centerY + MENU_BTN_OFFSET_Y});
     while (window.isOpen() && currentState == ScreenState::Menu) {
         ProcessInput(&playBtn, &exitBtn);
+        if (currentState != ScreenState::Menu) break;
         Update(TIME_STEP, nullptr, nullptr, &playBtn, &exitBtn);
         Draw(&bgSprite, &tutorialText, nullptr, &playBtn, &exitBtn);
     }
@@ -138,6 +183,7 @@ void App::RunPause() {
     darkOverlay.setFillColor(PAUSE_OVERLAY_COLOR);
     while (window.isOpen() && currentState == ScreenState::Pause) {
         ProcessInput(&resumeBtn, &menuBtn);
+        if (currentState != ScreenState::Pause) break;
         Update(TIME_STEP, nullptr, nullptr, &resumeBtn, &menuBtn);
         Draw(&pausePanel, nullptr, &darkOverlay, &resumeBtn, &menuBtn);
     }
@@ -150,6 +196,7 @@ void App::RunGameOver() {
     LoadMusicSafe(loseMusic, "../assets/music/death.mp3", 50.0f, false);
     while (window.isOpen() && currentState == ScreenState::GameOver) {
         ProcessInput();
+        if (currentState != ScreenState::GameOver) break;
         Update(TIME_STEP);
         Draw(&loseSprite);
     }
@@ -162,6 +209,7 @@ void App::RunGameWin() {
     LoadMusicSafe(winMusic, "../assets/music/win.mp3", 50.0f, false);
     while (window.isOpen() && currentState == ScreenState::GameWin) {
         ProcessInput();
+        if (currentState != ScreenState::GameWin) break;
         Update(TIME_STEP);
         Draw(&winSprite);
     }
@@ -185,10 +233,9 @@ void App::ProcessInput(Button* btn1, Button* btn2) {
                     else if (currentState == ScreenState::Pause) currentState = ScreenState::Game;
                     break;
                 case sf::Keyboard::Enter:
-                    if (currentState == ScreenState::Menu) currentState = ScreenState::Game;
+                    if (currentState == ScreenState::Menu) LoadLevel(0);
                     else if (currentState == ScreenState::GameOver || currentState == ScreenState::GameWin) {
-                        player.Reset();
-                        currentState = ScreenState::Game;
+                        LoadLevel(currentState == ScreenState::GameWin ? 0 : currentLevelIndex);
                     }
                     break;
                 default:
@@ -197,7 +244,8 @@ void App::ProcessInput(Button* btn1, Button* btn2) {
         }
         if (event.type == sf::Event::MouseButtonReleased && event.mouseButton.button == sf::Mouse::Left) {
             if (btn1 && btn1->isClicked(window, event.mouseButton.x, event.mouseButton.y) && (currentState == ScreenState::Menu || currentState == ScreenState::Pause)) {
-                currentState = ScreenState::Game;
+                if (currentState == ScreenState::Menu) LoadLevel(0);
+                else currentState = ScreenState::Game;
             }
             if (btn2 && btn2->isClicked(window, event.mouseButton.x, event.mouseButton.y)) {
                 if (currentState == ScreenState::Menu) currentState = ScreenState::Exit;
@@ -226,13 +274,30 @@ void App::Update(float dt, sf::Text* voicePromptText, sf::Sound* dataPadSound, B
                     ? &player.spiritKiller.sprite
                     : nullptr,
                 player.spiritKiller.killSound
-            );  
+            );
             if (player.hp <= 0) {
                 currentState = ScreenState::GameOver;
                 break;
             }
+            if (USE_GENERATED_LEVELS) {
+                player.isFinished = false;
+                sf::Vector2f feet = player.sprite.getPosition();
+                feet.y += 45.0f;
+                for (const auto& spawn : level.map.spawnPoints) {
+                    if (spawn.type == 'X' &&
+                        std::abs(feet.x - spawn.position.x) < 25.0f &&
+                        std::abs(feet.y - spawn.position.y) < 25.0f) {
+                        player.isFinished = true;
+                        break;
+                    }
+                }
+            }
             if (player.isFinished) {
-                currentState = ScreenState::GameWin;
+                if (USE_GENERATED_LEVELS && currentLevelIndex == 0) {
+                    LoadLevel(1);
+                } else {
+                    currentState = ScreenState::GameWin;
+                }
                 break;
             }
             hud.Update(player.hp);
@@ -314,6 +379,18 @@ void App::UpdateCamera() {
     sf::Vector2f currentCenter = view.getCenter();
     sf::Vector2f newCenter = currentCenter +
         (targetCenter - currentCenter) * CAMERA_SMOOTH * TIME_STEP;
+    float halfWidth = view.getSize().x / 2.0f;
+    float halfHeight = view.getSize().y / 2.0f;
+    float mapWidth = level.map.width * TILE_SIZE;
+    float mapHeight = level.map.height * TILE_SIZE;
+
+    newCenter.x = mapWidth >= view.getSize().x
+        ? std::clamp(newCenter.x, halfWidth, mapWidth - halfWidth)
+        : mapWidth / 2.0f;
+    newCenter.y = mapHeight >= view.getSize().y
+        ? std::clamp(newCenter.y, halfHeight, mapHeight - halfHeight)
+        : mapHeight / 2.0f;
+
     view.setCenter(newCenter);
 }
 

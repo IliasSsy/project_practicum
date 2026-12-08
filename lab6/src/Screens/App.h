@@ -1,6 +1,7 @@
 #pragma once
 #include <SFML/Graphics.hpp>
 #include <SFML/Audio.hpp>
+#include <string>
 #include "../Player/Player.h"
 #include "../Levels/Level.h"
 #include "../UI/Hud/Hud.h"
@@ -26,10 +27,13 @@ struct App {
     sf::Clock levelClock;
     ScreenState currentState{ScreenState::Menu};
 
+    int currentLevelIndex = 0;
+    sf::Vector2f legacySpawn = player.spawnPosition;
     bool showVoicePrompt = false;
     bool isEnterPressedForVoice = false;
 
     App();
+    bool LoadLevel(int index);
     void Run();
     void RunMenu();
     void RunGame();

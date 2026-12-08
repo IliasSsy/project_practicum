@@ -5,8 +5,8 @@
 void SpiritKiller::Init(sf::Vector2f startPos) {
     LoadSounds();
 
-    if (!texture.loadFromFile("../assets/spiritKiller.png")) {
-        std::cout << "ERROR: Failed to load spiritKiller.png\n";
+    if (!texture.loadFromFile("../assets/SpiritKiller.png")) {
+        std::cout << "ERROR: Failed to load SpiritKiller.png\n";
         return;
     }
 
